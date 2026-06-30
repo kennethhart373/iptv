@@ -1,0 +1,59 @@
+from fastapi import APIRouter
+
+router = APIRouter()
+
+# Standard categories from IPTV-org
+CATEGORIES = [
+    "news", "sports", "movies", "music", "entertainment", "kids", "documentary", 
+    "animation", "auto", "business", "classic", "comedy", "cooking", "culture", 
+    "education", "family", "general", "legislative", "lifestyle", "outdoor", 
+    "relax", "religion", "series", "shop", "travel", "weather"
+]
+
+# Top countries by channel count to populate the country dropdown
+COUNTRIES = [
+    "International", "United States", "United Kingdom", "Canada", "Germany", 
+    "France", "Spain", "Italy", "Brazil", "India", "Argentina", "Mexico", 
+    "Australia", "Japan", "China", "South Korea", "Russia", "Turkey", "Ukraine", 
+    "Poland", "Netherlands", "Portugal", "Sweden", "Switzerland", "Greece", 
+    "Romania", "Indonesia", "Other"
+]
+
+@router.get("/manifest.json")
+async def get_manifest():
+    """
+    Serves the Stremio add-on manifest.json detailing properties and capabilities.
+    """
+    return {
+        "id": "org.iptvhub",
+        "version": "1.0.0",
+        "name": "IPTV Hub",
+        "description": "Premium IPTV catalog for Stremio and Nuvio. Over 10,000 Live TV channels.",
+        "types": ["tv"],
+        "resources": ["catalog", "meta", "stream"],
+        "catalogs": [
+            {
+                "type": "tv",
+                "id": "iptvhub_categories",
+                "name": "IPTV Categories",
+                "extra": [
+                    {"name": "genre", "isRequired": False},
+                    {"name": "search", "isRequired": False},
+                    {"name": "skip", "isRequired": False}
+                ],
+                "genres": CATEGORIES
+            },
+            {
+                "type": "tv",
+                "id": "iptvhub_countries",
+                "name": "IPTV Countries",
+                "extra": [
+                    {"name": "genre", "isRequired": False},
+                    {"name": "search", "isRequired": False},
+                    {"name": "skip", "isRequired": False}
+                ],
+                "genres": COUNTRIES
+            }
+        ],
+        "idPrefixes": ["iptv-org", "local", "remote"] # Ensure we handle prefixes
+    }

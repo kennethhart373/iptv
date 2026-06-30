@@ -1,0 +1,22 @@
+version: '3.8'
+
+services:
+  iptv-hub:
+    build: .
+    container_name: iptv-hub
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - PORT=8000
+      # Use persistent path inside mapped volume
+      - DATABASE_URL=sqlite+aiosqlite:///app/data/iptv_hub.db
+      - UPDATE_INTERVAL_HOURS=24
+      - HEALTH_INTERVAL_HOURS=6
+      - ENABLE_EPG=false
+      - LOG_LEVEL=INFO
+      # Uncomment to use local and remote M3U feeds:
+      # - LOCAL_M3U_PATH=/app/data/local.m3u
+      # - REMOTE_M3U_URLS=
+    restart: unless-stopped
