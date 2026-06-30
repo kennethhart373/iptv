@@ -35,17 +35,30 @@ async def handle_catalog(catalog_type: str, catalog_id: str, extra_args_str: Opt
     # 1. Apply catalog logic
     country_filter = None
     category_filter = None
+    language_filter = None
+    excluded_countries = None
     
-    if catalog_id == "iptvhub_categories":
+    if catalog_id == "iptvhub_philippines":
+        country_filter = "Philippines"
+        category_filter = genre
+    elif catalog_id == "iptvhub_international_english":
+        language_filter = "English"
+        excluded_countries = ["Philippines"]
+        category_filter = genre
+    elif catalog_id == "iptvhub_categories":
         category_filter = genre
     elif catalog_id == "iptvhub_countries":
         country_filter = genre
+    else:
+        return {"metas": []}
         
     # 2. Query channels
     channels = await search_service.search_channels(
         query=search_query,
         country=country_filter,
         category=category_filter,
+        language=language_filter,
+        excluded_countries=excluded_countries,
         skip=skip,
         limit=100
     )

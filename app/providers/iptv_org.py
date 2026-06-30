@@ -1,150 +1,207 @@
 import asyncio
+from collections import defaultdict
+from typing import Any, Dict, Iterable, List, Optional
+
 import httpx
 from loguru import logger
-from typing import List, Dict, Any
+
 from app.providers.base import PlaylistProvider
-from app.utils.m3u_parser import parse_m3u
+
 
 class IptvOrgProvider(PlaylistProvider):
-    def __init__(self):
-        self.m3u_url = "https://iptv-org.github.io/iptv/index.m3u"
-        self.channels_url = "https://iptv-org.github.io/api/channels.json"
-        self.feeds_url = "https://iptv-org.github.io/api/feeds.json"
-        self.countries_url = "https://iptv-org.github.io/api/countries.json"
-        self.languages_url = "https://iptv-org.github.io/api/languages.json"
+    """Loads IPTV-org's structured API and applies the configured audience filter."""
+
+    API_ROOT = "https://iptv-org.github.io/api"
+
+    def __init__(
+        self,
+        country_codes: Iterable[str] = ("PH",),
+        international_languages: Iterable[str] = ("eng",),
+    ):
+        self.country_codes = {code.upper() for code in country_codes}
+        self.international_languages = {
+            language.lower() for language in international_languages
+        }
 
     async def fetch_channels(self) -> List[Dict[str, Any]]:
-        logger.info("IPTV-org: Downloading playlist and metadata...")
-        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
-            try:
-                # Concurrent download of index.m3u and database JSON files
-                m3u_task = client.get(self.m3u_url)
-                ch_task = client.get(self.channels_url)
-                feeds_task = client.get(self.feeds_url)
-                countries_task = client.get(self.countries_url)
-                languages_task = client.get(self.languages_url)
-                
-                m3u_res, ch_res, feeds_res, countries_res, languages_res = await asyncio.gather(
-                    m3u_task, ch_task, feeds_task, countries_task, languages_task,
-                    return_exceptions=True
+        logger.info(
+            "IPTV-org: downloading structured channel, feed, stream, and logo data..."
+        )
+        urls = {
+            "channels": f"{self.API_ROOT}/channels.json",
+            "feeds": f"{self.API_ROOT}/feeds.json",
+            "streams": f"{self.API_ROOT}/streams.json",
+            "logos": f"{self.API_ROOT}/logos.json",
+            "countries": f"{self.API_ROOT}/countries.json",
+            "languages": f"{self.API_ROOT}/languages.json",
+        }
+
+        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
+            responses = await asyncio.gather(
+                *(client.get(url) for url in urls.values()), return_exceptions=True
+            )
+
+        payloads: Dict[str, List[Dict[str, Any]]] = {}
+        for name, response in zip(urls, responses):
+            if isinstance(response, Exception):
+                if name in {"channels", "feeds", "streams"}:
+                    logger.error(f"IPTV-org: failed to download {name}.json: {response}")
+                    return []
+                logger.warning(f"IPTV-org: optional {name}.json unavailable: {response}")
+                payloads[name] = []
+                continue
+            if response.status_code != 200:
+                if name in {"channels", "feeds", "streams"}:
+                    logger.error(
+                        f"IPTV-org: {name}.json returned HTTP {response.status_code}"
+                    )
+                    return []
+                logger.warning(
+                    f"IPTV-org: optional {name}.json returned HTTP {response.status_code}"
                 )
-                
-                # index.m3u and channels.json are critical files
-                if isinstance(m3u_res, Exception) or m3u_res.status_code != 200:
-                    raise Exception(f"Failed to fetch index.m3u: {m3u_res}")
-                if isinstance(ch_res, Exception) or ch_res.status_code != 200:
-                    raise Exception(f"Failed to fetch channels.json: {ch_res}")
-                
-                m3u_content = m3u_res.text
-                channels_data = ch_res.json()
-                
-                # Feeds, countries, and languages are optional metadata (fallbacks provided)
-                feeds_data = feeds_res.json() if not isinstance(feeds_res, Exception) and feeds_res.status_code == 200 else []
-                countries_list = countries_res.json() if not isinstance(countries_res, Exception) and countries_res.status_code == 200 else []
-                languages_list = languages_res.json() if not isinstance(languages_res, Exception) and languages_res.status_code == 200 else []
-                
-            except Exception as e:
-                logger.error(f"IPTV-org: Data download failed: {e}")
-                return []
-        
-        # Build mapping directories
-        countries_map = {c["code"].upper(): c["name"] for c in countries_list if "code" in c and "name" in c}
-        languages_map = {l["code"].lower(): l["name"] for l in languages_list if "code" in l and "name" in l}
-        
-        channels_map = {c["id"]: c for c in channels_data if "id" in c}
-        
-        feeds_map = {}
-        for f in feeds_data:
-            ch_id = f.get("channel")
-            if not ch_id:
+                payloads[name] = []
                 continue
-            existing = feeds_map.get(ch_id)
-            if not existing:
-                feeds_map[ch_id] = {
-                    "languages": f.get("languages") or [],
-                    "format": f.get("format")
-                }
-            else:
-                for lang in (f.get("languages") or []):
-                    if lang not in existing["languages"]:
-                        existing["languages"].append(lang)
-                if f.get("is_main") or (not existing["format"] and f.get("format")):
-                    existing["format"] = f.get("format")
-        
-        logger.info("IPTV-org: Parsing index.m3u...")
-        m3u_streams = parse_m3u(m3u_content)
-        logger.info(f"IPTV-org: Parsed {len(m3u_streams)} streams from index.m3u")
-        
-        # Group streams by channel ID (stripping the stream-specific @ suffix)
-        channels_to_streams = {}
-        # Keep track of parsed channel info (names/logos) from M3U
-        m3u_channel_info = {}
-        
-        for s in m3u_streams:
-            tvg_id = s.get("tvg_id")
-            if not tvg_id:
+            try:
+                payloads[name] = response.json()
+            except ValueError as exc:
+                if name in {"channels", "feeds", "streams"}:
+                    logger.error(f"IPTV-org: invalid {name}.json: {exc}")
+                    return []
+                payloads[name] = []
+
+        channels = self._normalize_payloads(**payloads)
+        stream_count = sum(len(channel["streams"]) for channel in channels)
+        logger.info(
+            f"IPTV-org: selected {len(channels)} channels and {stream_count} streams "
+            f"for countries={sorted(self.country_codes)} plus "
+            f"international languages={sorted(self.international_languages)}"
+        )
+        return channels
+
+    def _normalize_payloads(
+        self,
+        channels: List[Dict[str, Any]],
+        feeds: List[Dict[str, Any]],
+        streams: List[Dict[str, Any]],
+        logos: Optional[List[Dict[str, Any]]] = None,
+        countries: Optional[List[Dict[str, Any]]] = None,
+        languages: Optional[List[Dict[str, Any]]] = None,
+    ) -> List[Dict[str, Any]]:
+        """Hash-joins IPTV-org payloads and retains every qualifying stream."""
+        channel_by_id = {item["id"]: item for item in channels if item.get("id")}
+        country_names = {
+            item["code"].upper(): item["name"]
+            for item in countries or []
+            if item.get("code") and item.get("name")
+        }
+        language_names = {
+            item["code"].lower(): item["name"]
+            for item in languages or []
+            if item.get("code") and item.get("name")
+        }
+
+        feeds_by_key: Dict[tuple[str, str], Dict[str, Any]] = {}
+        feeds_by_channel: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        for feed in feeds:
+            channel_id = feed.get("channel")
+            feed_id = feed.get("id")
+            if not channel_id or feed_id is None:
                 continue
-            base_id = tvg_id.split("@")[0]
-            
-            stream_item = {
-                "url": s["url"],
-                "quality": s.get("quality") or (feeds_map.get(base_id, {}).get("format") if base_id in feeds_map else None),
-                "user_agent": s.get("user_agent"),
-                "referrer": s.get("referrer")
+            feeds_by_key[(channel_id, feed_id)] = feed
+            feeds_by_channel[channel_id].append(feed)
+
+        logo_by_channel: Dict[str, str] = {}
+        for logo in logos or []:
+            channel_id = logo.get("channel")
+            url = logo.get("url")
+            if channel_id and url and channel_id not in logo_by_channel:
+                logo_by_channel[channel_id] = url
+            if channel_id and url and logo.get("in_use"):
+                logo_by_channel[channel_id] = url
+
+        selected: Dict[str, Dict[str, Any]] = {}
+        selected_language_codes: Dict[str, set[str]] = defaultdict(set)
+
+        for stream in streams:
+            channel_id = stream.get("channel")
+            url = stream.get("url")
+            channel = channel_by_id.get(channel_id)
+            if not channel or not url:
+                continue
+
+            feed = self._resolve_feed(
+                channel_id, stream.get("feed"), feeds_by_key, feeds_by_channel
+            )
+            feed_languages = {
+                code.lower() for code in (feed.get("languages") if feed else [])
             }
-            if base_id not in channels_to_streams:
-                channels_to_streams[base_id] = []
-                m3u_channel_info[base_id] = {
-                    "name": s.get("name"),
-                    "logo": s.get("logo"),
-                    "category": s.get("category")
+            is_target_country = (channel.get("country") or "").upper() in self.country_codes
+            is_english_international = bool(
+                feed_languages & self.international_languages
+            )
+            if not is_target_country and not is_english_international:
+                continue
+
+            if channel_id not in selected:
+                country_code = (channel.get("country") or "").upper()
+                categories = channel.get("categories") or []
+                selected[channel_id] = {
+                    "id": f"iptv-org:{channel_id}",
+                    "name": channel.get("name") or stream.get("title") or channel_id,
+                    "country": country_names.get(country_code, country_code or "International"),
+                    "language": "Unknown",
+                    "category": (categories[0] if categories else "general").lower(),
+                    "logo": logo_by_channel.get(channel_id),
+                    "website": channel.get("website"),
+                    "resolution": None,
+                    "streams": [],
                 }
-            channels_to_streams[base_id].append(stream_item)
-            
-        logger.info(f"IPTV-org: Grouped streams into {len(channels_to_streams)} channels")
-        
-        # Create normalized output list
-        normalized_channels = []
-        for base_id, streams in channels_to_streams.items():
-            ch_info = channels_map.get(base_id, {})
-            m3u_info = m3u_channel_info.get(base_id, {})
-            
-            # Determine name: channels.json first, fallback to M3U name, fallback to base_id
-            name = ch_info.get("name") or m3u_info.get("name") or base_id
-            
-            # Determine category: channels.json first, fallback to M3U group-title, fallback to general
-            categories = ch_info.get("categories") or []
-            category = categories[0] if categories else (m3u_info.get("category") or "general")
-            
-            # Determine logo: M3U logo first (often contains fresh cdn logo URLs), fallback to None
-            logo_url = m3u_info.get("logo")
-            
-            # Map country code to full name
-            country_code = ch_info.get("country")
-            country_name = countries_map.get(country_code.upper()) if country_code else None
-            country = country_name or country_code or "International"
-            
-            # Map language codes to comma-separated full names
-            feed_info = feeds_map.get(base_id, {})
-            lang_codes = feed_info.get("languages") or []
-            lang_names = [languages_map.get(l.lower(), l) for l in lang_codes]
-            language = ", ".join(lang_names) if lang_names else "Unknown"
-            
-            # Resolution
-            resolution = feed_info.get("format") or streams[0].get("quality") or "SD"
-            
-            channel_item = {
-                "id": base_id,
-                "name": name,
-                "country": country,
-                "language": language,
-                "category": category.lower(),
-                "logo": logo_url,
-                "website": ch_info.get("website"),
-                "resolution": resolution,
-                "streams": streams
-            }
-            normalized_channels.append(channel_item)
-            
-        logger.info(f"IPTV-org: Successfully normalized {len(normalized_channels)} channels")
-        return normalized_channels
+
+            selected_language_codes[channel_id].update(feed_languages)
+            selected[channel_id]["streams"].append(
+                {
+                    "url": url,
+                    "quality": stream.get("quality") or (feed.get("format") if feed else None),
+                    "user_agent": stream.get("user_agent"),
+                    "referrer": stream.get("referrer"),
+                }
+            )
+
+        for channel_id, channel in selected.items():
+            codes = sorted(selected_language_codes[channel_id])
+            channel["language"] = ", ".join(
+                language_names.get(code, code) for code in codes
+            ) or "Unknown"
+            channel["resolution"] = self._best_quality(channel["streams"])
+
+        return sorted(selected.values(), key=lambda item: item["name"].casefold())
+
+    @staticmethod
+    def _resolve_feed(
+        channel_id: str,
+        feed_id: Optional[str],
+        feeds_by_key: Dict[tuple[str, str], Dict[str, Any]],
+        feeds_by_channel: Dict[str, List[Dict[str, Any]]],
+    ) -> Optional[Dict[str, Any]]:
+        if feed_id is not None:
+            return feeds_by_key.get((channel_id, feed_id))
+        channel_feeds = feeds_by_channel.get(channel_id, [])
+        return next(
+            (feed for feed in channel_feeds if feed.get("is_main")),
+            channel_feeds[0] if len(channel_feeds) == 1 else None,
+        )
+
+    @staticmethod
+    def _best_quality(streams: List[Dict[str, Any]]) -> str:
+        def score(value: Optional[str]) -> int:
+            text = (value or "").lower()
+            for marker, points in (("2160", 40), ("4k", 40), ("1080", 30), ("720", 20), ("576", 10), ("480", 10)):
+                if marker in text:
+                    return points
+            return 1 if text else 0
+
+        return max(
+            (stream.get("quality") for stream in streams),
+            key=score,
+            default="SD",
+        ) or "SD"

@@ -14,6 +14,7 @@ class ChannelSearchService:
         country: Optional[str] = None,
         category: Optional[str] = None,
         language: Optional[str] = None,
+        excluded_countries: Optional[List[str]] = None,
         skip: int = 0,
         limit: int = 100
     ) -> List[Channel]:
@@ -46,6 +47,9 @@ class ChannelSearchService:
         if language:
             # Language filter uses substring match (since language can be a list: e.g. "English, Spanish")
             filters.append(Channel.language.like(f"%{language}%"))
+
+        if excluded_countries:
+            filters.append(Channel.country.notin_(excluded_countries))
 
         if filters:
             stmt = stmt.where(and_(*filters))

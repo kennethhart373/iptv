@@ -29,7 +29,13 @@ class PlaylistService:
         providers = []
         
         # IPTV-org provider (enabled by default)
-        providers.append(("iptv-org", IptvOrgProvider()))
+        providers.append((
+            "iptv-org",
+            IptvOrgProvider(
+                country_codes=settings.iptv_org_country_list,
+                international_languages=settings.iptv_org_language_list,
+            ),
+        ))
         
         # Local M3U provider
         if settings.LOCAL_M3U_PATH:

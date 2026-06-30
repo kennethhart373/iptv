@@ -9,7 +9,9 @@ IPTV Hub is a production-quality, open-source Stremio-compatible add-on server w
 ## Features
 
 - **Stremio & Nuvio Support**: Fully compliant with the Stremio Add-on protocol.
-- **Curated Streams Ingest**: Uses the community-curated `index.m3u` from IPTV-org as the primary source, ensuring higher link reliability.
+- **Curated Streams Ingest**: Uses IPTV-org's structured channel, feed, stream, and logo APIs so alternate streams and language metadata are preserved.
+- **Audience Selection**: Includes every Philippine stream plus English-language streams from the rest of the world by default.
+- **Client-Friendly Catalogs**: Exposes separate Philippines and International English catalogs, with category, search, and pagination support.
 - **Dynamic Search**: Accent-insensitive and case-insensitive fuzzy channel search.
 - **Split Catalogs**: Dynamic discover catalogs split by **Category** (dropdown of 26 topics) and **Country** (dropdown of top 30 countries + an "Other" option matching all remaining regions).
 - **Background Worker**: Daily playlist updates and database metadata refreshes + 6-hourly asynchronous stream health checks.
@@ -45,6 +47,8 @@ The application is configured using environment variables. You can copy `.env.ex
 | `LOG_LEVEL` | `INFO` | Standard log level (DEBUG, INFO, WARNING, ERROR). |
 | `LOCAL_M3U_PATH` | *(empty)* | Optional local path to an `.m3u` file to import. |
 | `REMOTE_M3U_URLS` | *(empty)* | Optional comma-separated list of remote M3U playlist URLs. |
+| `IPTV_ORG_COUNTRIES` | `PH` | Comma-separated ISO country codes whose channels are included in every available language. |
+| `IPTV_ORG_INTERNATIONAL_LANGUAGES` | `eng` | Comma-separated IPTV-org language codes included from all other countries. |
 
 ---
 

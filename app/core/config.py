@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     LOCAL_M3U_PATH: Optional[str] = None
     REMOTE_M3U_URLS: Optional[str] = None
+    IPTV_ORG_COUNTRIES: str = "PH"
+    IPTV_ORG_INTERNATIONAL_LANGUAGES: str = "eng"
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -22,5 +24,13 @@ class Settings(BaseSettings):
         if not self.REMOTE_M3U_URLS:
             return []
         return [url.strip() for url in self.REMOTE_M3U_URLS.split(",") if url.strip()]
+
+    @property
+    def iptv_org_country_list(self) -> List[str]:
+        return [code.strip().upper() for code in self.IPTV_ORG_COUNTRIES.split(",") if code.strip()]
+
+    @property
+    def iptv_org_language_list(self) -> List[str]:
+        return [code.strip().lower() for code in self.IPTV_ORG_INTERNATIONAL_LANGUAGES.split(",") if code.strip()]
 
 settings = Settings()

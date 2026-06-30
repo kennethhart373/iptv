@@ -12,7 +12,7 @@ CATEGORIES = [
 
 # Top countries by channel count to populate the country dropdown
 COUNTRIES = [
-    "International", "United States", "United Kingdom", "Canada", "Germany", 
+    "Philippines", "International", "United States", "United Kingdom", "Canada", "Germany",
     "France", "Spain", "Italy", "Brazil", "India", "Argentina", "Mexico", 
     "Australia", "Japan", "China", "South Korea", "Russia", "Turkey", "Ukraine", 
     "Poland", "Netherlands", "Portugal", "Sweden", "Switzerland", "Greece", 
@@ -26,16 +26,38 @@ async def get_manifest():
     """
     return {
         "id": "org.iptvhub",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "name": "IPTV Hub",
-        "description": "Premium IPTV catalog for Stremio and Nuvio. Over 10,000 Live TV channels.",
+        "description": "Philippine and English-language international live TV for Stremio and Nuvio.",
         "types": ["tv"],
         "resources": ["catalog", "meta", "stream"],
         "catalogs": [
             {
                 "type": "tv",
+                "id": "iptvhub_philippines",
+                "name": "Philippines Live TV",
+                "extra": [
+                    {"name": "genre", "isRequired": False},
+                    {"name": "search", "isRequired": False},
+                    {"name": "skip", "isRequired": False}
+                ],
+                "genres": CATEGORIES
+            },
+            {
+                "type": "tv",
+                "id": "iptvhub_international_english",
+                "name": "International English Live TV",
+                "extra": [
+                    {"name": "genre", "isRequired": False},
+                    {"name": "search", "isRequired": False},
+                    {"name": "skip", "isRequired": False}
+                ],
+                "genres": CATEGORIES
+            },
+            {
+                "type": "tv",
                 "id": "iptvhub_categories",
-                "name": "IPTV Categories",
+                "name": "All Live TV by Category",
                 "extra": [
                     {"name": "genre", "isRequired": False},
                     {"name": "search", "isRequired": False},
@@ -46,7 +68,7 @@ async def get_manifest():
             {
                 "type": "tv",
                 "id": "iptvhub_countries",
-                "name": "IPTV Countries",
+                "name": "All Live TV by Country",
                 "extra": [
                     {"name": "genre", "isRequired": False},
                     {"name": "search", "isRequired": False},
